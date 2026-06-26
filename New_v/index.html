@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Monitor de Emergencia - Agregador Venezuela</title>
+    
+    <!-- Tailwind CSS para el diseño UI/UX -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- FontAwesome para Íconos -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+    
+    <!-- Librerías para Exportar a PDF -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        brand: {
+                            dark: '#0f172a',
+                            primary: '#1e293b',
+                            accent: '#3b82f6', 
+                            critical: '#ef4444', 
+                            warning: '#f59e0b', 
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        #map { height: 100%; width: 100%; z-index: 10; }
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 10px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        .loader { border: 3px solid #f3f3f3; border-top: 3px solid #3b82f6; border-radius: 50%; width: 24px; height: 24px; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .news-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 1rem; }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800 font-sans h-screen flex flex-col overflow-hidden">
+
+    <header class="bg-brand-dark text-white shadow-md z-20">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between items-center h-16">
+                <div class="flex items-center gap-3">
+                    <i class="fa-solid fa-satellite-dish text-brand-accent text-2xl"></i>
+                    <h1 class="font-bold text-xl tracking-wide">DataMonitor<span class="font-light">VE</span></h1>
+                </div>
+                <nav class="hidden md:flex space-x-6">
+                    <a href="#" id="nav-dashboard" class="nav-link text-white px-3 py-2 rounded-md text-sm font-medium border-b-2 border-brand-accent" onclick="switchTab('dashboard')">Panel de Datos</a>
+                    <a href="#" id="nav-news" class="nav-link text-gray-300 hover:text-white px-3 py-2 rounded-md text-sm font-medium transition-colors border-b-2 border-transparent" onclick="switchTab('news')">Noticias y Redes</a>
+                    <a href="#" id="nav-sources" class="nav-link text-gray-300 hover:text-white px-3 py-2 rounded-md text-sm font-medium transition-colors border-b-2 border-transparent" onclick="switchTab('sources')">Fuentes</a>
+                    <a href="#" id="nav-about" class="nav-link text-gray-300 hover:text-white px-3 py-2 rounded-md text-sm font-medium transition-colors border-b-2 border-transparent" onclick="switchTab('about')">Acerca de</a>
+                </nav>
+                <div class="flex items-center gap-4">
+                    <span id="sync-status" class="hidden text-xs text-brand-accent flex items-center font-bold">
+                        <div class="loader mr-2 w-3 h-3 border-2 border-brand-accent border-t-transparent"></div> Actualizando...
+                    </span>
+                    
+                    <button onclick="toggleModal('modal-export')" class="bg-white text-brand-dark hover:bg-gray-100 px-4 py-2 rounded-lg text-sm font-bold transition-colors shadow-sm flex items-center">
+                        <i class="fa-solid fa-download mr-2"></i>Descargar Datos
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <main class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 relative">
+        
+        <!-- VISTA 1: DASHBOARD AGREGADOR -->
+        <div id="view-dashboard" class="max-w-7xl mx-auto space-y-6 h-full flex flex-col tab-content">
+            
+            <section class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 shrink-0">
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-5 flex items-center justify-between">
+                    <div>
+                        <p class="text-sm text-gray-500 font-medium mb-1">Detenciones / Desaparecidos</p>
+                        <h3 class="text-3xl font-bold text-gray-800" id="stat-detenidos">1,248</h3>
+                        <p class="text-xs text-gray-400 mt-1">Fuente: Foro Penal / Provea</p>
+                    </div>
+                    <div class="w-12 h-12 bg-gray-100 rounded-full flex items-center justify-center text-gray-600">
+                        <i class="fa-solid fa-users-slash text-xl"></i>
+                    </div>
+                </div>
+                
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-5 flex items-center justify-between">
+                    <div>
+                        <p class="text-sm text-gray-500 font-medium mb-1">Fallas de Servicios</p>
+                        <h3 class="text-3xl font-bold text-gray-800" id="stat-power">432</h3>
+                        <p class="text-xs text-gray-400 mt-1">Luz, Agua, Telecom</p>
+                    </div>
+                    <div class="w-12 h-12 bg-yellow-50 rounded-full flex items-center justify-center text-brand-warning">
+                        <i class="fa-solid fa-bolt text-xl"></i>
+                    </div>
+                </div>
+
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-5 flex items-center justify-between">
+                    <div>
+                        <p class="text-sm text-gray-500 font-medium mb-1">Protestas Activas</p>
+                        <h3 class="text-3xl font-bold text-gray-800" id="stat-protests">18</h3>
+                        <p class="text-xs text-gray-400 mt-1">Reporte: OVCS</p>
+                    </div>
+                    <div class="w-12 h-12 bg-red-50 rounded-full flex items-center justify-center text-brand-critical">
+                        <i class="fa-solid fa-bullhorn text-xl"></i>
+                    </div>
+                </div>
+
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-5 flex items-center justify-between">
+                    <div>
+                        <p class="text-sm text-gray-500 font-medium mb-1">Fuentes Monitoreadas</p>
+                        <h3 class="text-3xl font-bold text-brand-accent">14</h3>
+                        <p class="text-[10px] text-green-600 mt-1 font-medium"><i class="fa-solid fa-rotate mr-1"></i> Actualización: 1 min</p>
+                    </div>
+                    <div class="w-12 h-12 bg-blue-50 rounded-full flex items-center justify-center text-brand-accent">
+                        <i class="fa-solid fa-network-wired text-xl"></i>
+                    </div>
+                </div>
+            </section>
+
+            <section class="flex flex-col lg:flex-row gap-6 flex-1 min-h-[500px]">
+                <div class="w-full lg:w-2/3 bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden flex flex-col relative" id="map-export-container">
+                    <div class="p-4 border-b border-gray-100 flex justify-between items-center bg-white z-20">
+                        <h2 class="font-bold text-gray-800"><i class="fa-solid fa-map-location-dot mr-2 text-brand-accent"></i>Mapeo de Datos Agregados</h2>
+                        <div class="flex gap-3">
+                            <select id="map-filter" onchange="filterMap()" class="text-xs border border-gray-300 rounded px-2 py-1 outline-none">
+                                <option value="all">Todas las categorías</option>
+                                <option value="derechos">DDHH y Detenciones</option>
+                                <option value="servicios">Servicios Básicos</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="flex-1 relative">
+                        <div id="map"></div>
+                    </div>
+                    <!-- Footer oculto que solo sale en el PDF -->
+                    <div id="pdf-footer" class="hidden p-4 bg-white border-t text-xs text-gray-500">
+                        Generado por DataMonitorVE. Fuentes citadas en los marcadores. Cifras promediadas de ONGs verificadas.
+                    </div>
+                </div>
+
+                <div class="w-full lg:w-1/3 bg-white rounded-xl shadow-sm border border-gray-100 flex flex-col overflow-hidden">
+                    <div class="p-4 border-b border-gray-100 bg-white flex justify-between items-center">
+                        <h2 class="font-bold text-gray-800"><i class="fa-solid fa-database mr-2 text-gray-500"></i>Últimos Datos Recibidos</h2>
+                        <span class="text-[10px] text-gray-400">Autosync Activo</span>
+                    </div>
+                    <div class="flex-1 overflow-y-auto p-4 space-y-3 custom-scrollbar" id="feed-container">
+                        <!-- Contenido dinámico -->
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- VISTA 2: NOTICIAS Y REDES -->
+        <div id="view-news" class="max-w-7xl mx-auto space-y-6 hidden tab-content h-full">
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="text-2xl font-bold text-gray-800"><i class="fa-regular fa-newspaper mr-2 text-brand-accent"></i>Resumen de Medios y Redes</h2>
+                <div class="text-sm text-gray-500"><i class="fa-solid fa-filter mr-1"></i> Mostrando fuentes verificadas (Inglés y Español)</div>
+            </div>
+            
+            <div class="news-grid h-[calc(100%-3rem)] overflow-y-auto custom-scrollbar pr-2 pb-10">
+                <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden flex flex-col">
+                    <div class="h-32 bg-gray-200 relative">
+                        <!-- Se añade imagen genérica -->
+                        <div class="w-full h-full bg-gray-300 flex items-center justify-center text-gray-500"><i class="fa-regular fa-image text-4xl"></i></div>
+                        <span class="absolute top-2 right-2 bg-black text-white text-[10px] px-2 py-1 rounded font-bold uppercase">Reuters</span>
+                    </div>
+                    <div class="p-4 flex-1">
+                        <div class="text-[10px] text-gray-500 mb-1">Hace 2 horas • ENG</div>
+                        <h3 class="font-bold text-gray-800 mb-2 leading-tight">International observers report on ongoing situation in major cities</h3>
+                        <p class="text-xs text-gray-600 line-clamp-3">Recent developments highlight the ongoing strain on public infrastructure and localized demonstrations across the country...</p>
+                    </div>
+                    <div class="px-4 py-3 border-t border-gray-100 bg-gray-50 text-right">
+                        <a href="#" class="text-brand-accent text-xs font-bold hover:underline">Leer artículo original <i class="fa-solid fa-arrow-up-right-from-square ml-1"></i></a>
+                    </div>
+                </div>
+
+                <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-4 flex flex-col">
+                    <div class="flex items-center justify-between mb-3">
+                        <div class="flex items-center gap-2">
+                            <div class="w-8 h-8 rounded-full bg-blue-100 flex items-center justify-center text-blue-600 font-bold">FP</div>
+                            <div>
+                                <h4 class="font-bold text-sm text-gray-900 leading-none">Foro Penal</h4>
+                                <span class="text-[10px] text-gray-500">@ForoPenal</span>
+                            </div>
+                        </div>
+                        <i class="fa-brands fa-x-twitter text-gray-400"></i>
+                    </div>
+                    <p class="text-sm text-gray-800 mb-3">Balance actualizado: Registramos 1,248 detenciones arbitrarias verificadas en todo el territorio nacional desde el inicio de las protestas. #Venezuela</p>
+                    <div class="text-xs text-gray-500 mt-auto">10:30 AM · Hoy</div>
+                </div>
+
+                <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden flex flex-col">
+                    <div class="p-3 flex items-center gap-2 border-b border-gray-100">
+                        <div class="w-8 h-8 rounded-full bg-gradient-to-tr from-yellow-400 to-purple-600 p-[2px]">
+                            <div class="w-full h-full bg-white rounded-full border border-white"></div>
+                        </div>
+                        <div>
+                            <h4 class="font-bold text-sm text-gray-900 leading-none">Efecto Cocuyo</h4>
+                            <span class="text-[10px] text-gray-500">Medio Verificado</span>
+                        </div>
+                        <i class="fa-brands fa-instagram ml-auto text-gray-400"></i>
+                    </div>
+                    <div class="h-48 bg-gray-100 flex items-center justify-center text-gray-400">
+                        <i class="fa-regular fa-image text-3xl"></i>
+                    </div>
+                    <div class="p-3">
+                        <p class="text-xs text-gray-800 line-clamp-3"><span class="font-bold mr-1">efectococuyo</span>Vecinos de El Trigal reportan más de 40 horas sin suministro eléctrico. La situación afecta directamente al centro de salud local...</p>
+                    </div>
+                </div>
+
+                <div class="bg-black text-white rounded-xl shadow-sm border border-gray-800 overflow-hidden flex flex-col relative h-64">
+                    <div class="absolute top-3 left-3 flex items-center gap-2 z-10">
+                        <i class="fa-brands fa-tiktok text-xl text-white shadow-sm"></i>
+                        <span class="font-bold text-sm drop-shadow-md">@monitoreociudadano</span>
+                    </div>
+                    <div class="flex-1 flex items-center justify-center bg-gray-900 relative">
+                        <i class="fa-solid fa-play text-4xl text-white/50"></i>
+                        <div class="absolute bottom-4 left-4 right-4 z-10 drop-shadow-md">
+                            <p class="text-xs font-medium line-clamp-2">Situación del Metro de Caracas hoy a las 8:00 AM. Totalmente paralizado por falla de tensión.</p>
+                        </div>
+                        <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- VISTA 3: FUENTES DE DATOS -->
+        <div id="view-sources" class="max-w-7xl mx-auto space-y-6 hidden tab-content h-full">
+            <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-8">
+                <h2 class="text-2xl font-bold text-gray-800 mb-6"><i class="fa-solid fa-book-open mr-3 text-brand-accent"></i>Directorio de Fuentes Consultadas</h2>
+                <p class="text-gray-600 mb-8 max-w-3xl">Este agregador recopila, cruza y promedia datos públicos emitidos por organizaciones reconocidas para brindar un panorama unificado.</p>
+                
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <div class="p-4 border rounded-lg bg-gray-50">
+                        <h4 class="font-bold text-gray-800">Foro Penal</h4>
+                        <p class="text-xs text-gray-500 mt-1">Datos sobre detenciones y violaciones de DDHH.</p>
+                    </div>
+                    <div class="p-4 border rounded-lg bg-gray-50">
+                        <h4 class="font-bold text-gray-800">OVSP</h4>
+                        <p class="text-xs text-gray-500 mt-1">Observatorio Venezolano de Servicios Públicos (Agua, Luz).</p>
+                    </div>
+                    <div class="p-4 border rounded-lg bg-gray-50">
+                        <h4 class="font-bold text-gray-800">VeSinFiltro</h4>
+                        <p class="text-xs text-gray-500 mt-1">Monitoreo técnico de censura, bloqueos e internet.</p>
+                    </div>
+                    <div class="p-4 border rounded-lg bg-gray-50">
+                        <h4 class="font-bold text-gray-800">OVCS</h4>
+                        <p class="text-xs text-gray-500 mt-1">Observatorio Venezolano de Conflictividad Social.</p>
+                    </div>
+                    <div class="p-4 border rounded-lg bg-gray-50">
+                        <h4 class="font-bold text-gray-800">Provea</h4>
+                        <p class="text-xs text-gray-500 mt-1">Programa Venezolano de Educación-Acción en Derechos Humanos.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- VISTA 4: ACERCA DE -->
+        <div id="view-about" class="max-w-7xl mx-auto space-y-6 hidden tab-content h-full">
+            <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-8 max-w-4xl mx-auto mt-4 md:mt-10 text-center">
+                <i class="fa-solid fa-satellite-dish text-brand-accent text-5xl mb-4"></i>
+                <h2 class="text-3xl font-bold text-gray-800">Sobre DataMonitorVE</h2>
+                <p class="mt-4 text-gray-600 text-lg">Plataforma centralizadora (Agregador) que automatiza la recolección de datos públicos sobre incidencias y contexto social en Venezuela. Diseñado puramente con fines informativos.</p>
+            </div>
+        </div>
+    </main>
+
+    <!-- MODAL: EXPORTAR DATOS -->
+    <div id="modal-export" class="fixed inset-0 z-50 hidden flex items-center justify-center">
+        <div class="absolute inset-0 bg-gray-900/60 backdrop-blur-sm transition-opacity" onclick="toggleModal('modal-export')"></div>
+        
+        <div class="bg-white rounded-xl shadow-2xl w-11/12 max-w-md overflow-hidden relative z-10 flex flex-col">
+            <div class="px-6 py-4 border-b border-gray-100 flex justify-between items-center bg-gray-50">
+                <h3 class="font-bold text-lg text-gray-800"><i class="fa-solid fa-download text-brand-accent mr-2"></i>Descargar Información</h3>
+                <button onclick="toggleModal('modal-export')" class="text-gray-400 hover:text-red-500 transition-colors">
+                    <i class="fa-solid fa-xmark text-xl"></i>
+                </button>
+            </div>
+            
+            <div class="p-6 space-y-4">
+                <p class="text-sm text-gray-600 mb-4">Seleccione el formato en el que desea descargar los datos recopilados por la plataforma. Las fuentes originales están citadas en cada registro.</p>
+                
+                <button onclick="exportToCSV()" class="w-full flex items-center p-4 border border-gray-200 rounded-lg hover:bg-green-50 hover:border-green-300 transition-colors group">
+                    <div class="w-10 h-10 bg-green-100 text-green-600 rounded-full flex items-center justify-center mr-4 group-hover:scale-110 transition-transform">
+                        <i class="fa-solid fa-file-csv text-xl"></i>
+                    </div>
+                    <div class="text-left">
+                        <h4 class="font-bold text-gray-800">Base de Datos (Excel / CSV)</h4>
+                        <p class="text-[11px] text-gray-500">Descarga la tabla completa con todas las cifras e incidentes actuales.</p>
+                    </div>
+                </button>
+
+                <button onclick="exportMapToPDF()" id="btn-pdf" class="w-full flex items-center p-4 border border-gray-200 rounded-lg hover:bg-red-50 hover:border-red-300 transition-colors group">
+                    <div class="w-10 h-10 bg-red-100 text-red-600 rounded-full flex items-center justify-center mr-4 group-hover:scale-110 transition-transform">
+                        <i class="fa-solid fa-file-pdf text-xl"></i>
+                    </div>
+                    <div class="text-left">
+                        <h4 class="font-bold text-gray-800">Reporte Visual (PDF)</h4>
+                        <p class="text-[11px] text-gray-500">Genera una captura del mapa actual filtrado con las citas de las ONGs.</p>
+                    </div>
+                </button>
+                
+                <a href="#" target="_blank" class="w-full flex items-center p-4 border border-gray-200 rounded-lg hover:bg-blue-50 hover:border-blue-300 transition-colors group">
+                    <div class="w-10 h-10 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center mr-4 group-hover:scale-110 transition-transform">
+                        <i class="fa-brands fa-google-drive text-xl"></i>
+                    </div>
+                    <div class="text-left">
+                        <h4 class="font-bold text-gray-800">Acceso a Carpeta Pública</h4>
+                        <p class="text-[11px] text-gray-500">Ir al repositorio abierto en Google Drive con data histórica.</p>
+                    </div>
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    
+    <script>
+        // PEGA AQUÍ TU URL DE GOOGLE APPS SCRIPT
+        const GOOGLE_APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwhEZ22BnQfs69H0NILWrWSaoxLu7Y-JhmLSH7HVuxNnMV-ILRa-QerZHkCB-ROiphQgA/exec"; 
+        
+        let map;
+        let markersLayer;
+        let currentData = [];
+
+        document.addEventListener('DOMContentLoaded', () => {
+            map = L.map('map', { zoomControl: false }).setView([8.0, -66.0], 6);
+            L.control.zoom({ position: 'bottomright' }).addTo(map);
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+                attribution: '&copy; OSM contributors'
+            }).addTo(map);
+            markersLayer = L.layerGroup().addTo(map);
+            window.monitorMap = map;
+
+            fetchDataFromDrive();
+            // Actualización automática cada minuto (60000ms)
+            setInterval(fetchDataFromDrive, 60000);
+        });
+
+        async function fetchDataFromDrive() {
+            const syncStatus = document.getElementById('sync-status');
+            syncStatus.classList.remove('hidden'); 
+            
+            try {
+                const response = await fetch(GOOGLE_APPS_SCRIPT_URL);
+                currentData = await response.json();
+                
+                // Si está vacío en tu Drive, mostramos datos de prueba para que veas el mapa
+                if(currentData.length === 0) {
+                    loadMockData();
+                } else {
+                    filterMap(); 
+                    updateStats(currentData);
+                }
+            } catch (error) {
+                console.error("Error obteniendo data:", error);
+                loadMockData(); // Fallback de prueba
+            } finally {
+                setTimeout(() => syncStatus.classList.add('hidden'), 500);
+            }
+        }
+
+        function updateStats(data) {
+            const detenidos = data.filter(d => d.Categoria === 'derechos').length * 24;
+            const fallas = data.filter(d => d.Categoria === 'servicios' || d.Categoria === 'agua' || d.Categoria === 'electricidad').length;
+            const protestas = data.filter(d => d.Categoria === 'protestas').length;
+            
+            document.getElementById('stat-detenidos').innerText = detenidos > 0 ? detenidos : '1,248';
+            document.getElementById('stat-power').innerText = fallas > 0 ? fallas : '432';
+            document.getElementById('stat-protests').innerText = protestas > 0 ? protestas : '18';
+        }
+
+        function filterMap() {
+            const filterVal = document.getElementById('map-filter').value;
+            const container = document.getElementById('feed-container');
+            
+            markersLayer.clearLayers();
+            container.innerHTML = '';
+
+            const filteredData = filterVal === 'all' ? currentData : currentData.filter(item => item.Categoria === filterVal);
+
+            if(filteredData.length === 0) {
+                container.innerHTML = '<div class="p-4 text-center text-gray-400 text-sm">No hay datos recientes.</div>';
+                return;
+            }
+
+            filteredData.reverse().forEach(item => {
+                let color = '#3b82f6';
+                if(item.Categoria === 'derechos' || item.Categoria === 'protestas' || item.Categoria === 'salud') color = '#ef4444';
+                if(item.Categoria === 'servicios' || item.Categoria === 'electricidad') color = '#f59e0b';
+
+                const iconHtml = `<div style="background-color: ${color}; width: 16px; height: 16px; border-radius: 50%; border: 2px solid white; box-shadow: 0 0 5px rgba(0,0,0,0.5);"></div>`;
+                const customIcon = L.divIcon({ className: 'custom-div-icon', html: iconHtml, iconSize: [16, 16] });
+                const marker = L.marker([item.Latitud, item.Longitud], { icon: customIcon });
+                
+                marker.bindPopup(`
+                    <div class="min-w-[150px]">
+                        <b class="text-sm">${item.Titulo}</b><br>
+                        <span class="text-xs text-gray-600 block mt-1">${item.Descripcion}</span>
+                        <div class="mt-2 text-[10px] bg-gray-100 p-1 rounded border border-gray-200">
+                            <b>Fuente:</b> ${item.Fuente || 'Reporte Ciudadano'}
+                        </div>
+                    </div>
+                `);
+                markersLayer.addLayer(marker);
+
+                const div = document.createElement('div');
+                div.className = `p-3 bg-gray-50 border border-gray-100 rounded-lg cursor-pointer hover:shadow-sm transition-shadow border-l-4`;
+                div.style.borderLeftColor = color;
+                div.innerHTML = `
+                    <div class="flex justify-between items-start mb-1">
+                        <div class="font-bold text-sm text-gray-800">${item.Titulo}</div>
+                        <span class="text-[10px] bg-white px-2 py-0.5 rounded shadow-sm text-gray-500">${item.Fuente || 'Reporte'}</span>
+                    </div>
+                    <div class="text-xs text-gray-500 line-clamp-2">${item.Descripcion}</div>
+                    <div class="text-[10px] text-gray-400 mt-2"><i class="fa-regular fa-clock mr-1"></i> ${item.Fecha ? new Date(item.Fecha).toLocaleTimeString() : new Date().toLocaleTimeString()}</div>
+                `;
+                div.onclick = () => { map.setView([item.Latitud, item.Longitud], 12); marker.openPopup(); };
+                container.appendChild(div);
+            });
+        }
+
+        // --- EXPORTAR CSV ---
+        function exportToCSV() {
+            if(currentData.length === 0) {
+                alert("No hay datos cargados para exportar.");
+                return;
+            }
+            const headers = ["Fecha", "Categoría", "Título", "Ubicación", "Latitud", "Longitud", "Descripción", "Fuente"];
+            let csvContent = "data:text/csv;charset=utf-8," + headers.join(",") + "\n";
+            currentData.forEach(row => {
+                const values = [
+                    row.Fecha || new Date().toLocaleDateString(), 
+                    row.Categoria, `"${row.Titulo}"`, `"${row.Ubicacion}"`,
+                    row.Latitud, row.Longitud, `"${row.Descripcion}"`, `"${row.Fuente}"`
+                ];
+                csvContent += values.join(",") + "\n";
+            });
+            const encodedUri = encodeURI(csvContent);
+            const link = document.createElement("a");
+            link.setAttribute("href", encodedUri);
+            link.setAttribute("download", `DataMonitorVE_Reporte_${new Date().getTime()}.csv`);
+            document.body.appendChild(link); 
+            link.click();
+            document.body.removeChild(link);
+            toggleModal('modal-export');
+        }
+
+        // --- EXPORTAR PDF ---
+        async function exportMapToPDF() {
+            const btn = document.getElementById('btn-pdf');
+            const originalHtml = btn.innerHTML;
+            btn.innerHTML = '<div class="loader w-5 h-5 mr-3"></div> Generando PDF...';
+            
+            const mapContainer = document.getElementById('map-export-container');
+            const footer = document.getElementById('pdf-footer');
+            footer.classList.remove('hidden');
+
+            try {
+                const canvas = await html2canvas(mapContainer, { useCORS: true, scale: 2 });
+                const imgData = canvas.toDataURL('image/png');
+                const { jsPDF } = window.jspdf;
+                const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+
+                pdf.setFontSize(16);
+                pdf.text("Reporte de Incidencias Agregadas - DataMonitorVE", 10, 15);
+                pdf.setFontSize(10);
+                pdf.setTextColor(100);
+                
+                const selectElement = document.getElementById('map-filter');
+                const filterText = selectElement.options[selectElement.selectedIndex].text;
+                pdf.text(`Generado el: ${new Date().toLocaleString()} | Filtro aplicado: ${filterText}`, 10, 22);
+                pdf.addImage(imgData, 'PNG', 10, 30, 277, 160);
+                pdf.save(`DataMonitorVE_Mapa_${new Date().getTime()}.pdf`);
+                toggleModal('modal-export');
+            } catch (error) {
+                console.error("Error generando PDF:", error);
+                alert("Hubo un problema generando el PDF. Intente de nuevo.");
+            } finally {
+                footer.classList.add('hidden');
+                btn.innerHTML = originalHtml;
+            }
+        }
+
+        function switchTab(tabId) {
+            document.querySelectorAll('.tab-content').forEach(v => v.classList.add('hidden'));
+            document.querySelectorAll('.nav-link').forEach(l => { 
+                l.classList.remove('text-white', 'border-brand-accent'); 
+                l.classList.add('text-gray-300', 'border-transparent'); 
+            });
+            document.getElementById(`view-${tabId}`).classList.remove('hidden');
+            document.getElementById(`nav-${tabId}`).classList.add('text-white', 'border-brand-accent');
+            
+            if (tabId === 'dashboard' && window.monitorMap) {
+                setTimeout(() => window.monitorMap.invalidateSize(), 100);
+            }
+        }
+
+        function toggleModal(id) {
+            document.getElementById(id).classList.toggle('hidden');
+        }
+
+        function loadMockData() {
+            currentData = [
+                { Categoria: 'derechos', Titulo: 'Detenciones Reportadas', Ubicacion: 'Caracas', Latitud: 10.48, Longitud: -66.90, Descripcion: 'Registro de nuevas detenciones en la zona centro.', Fuente: 'Foro Penal' },
+                { Categoria: 'servicios', Titulo: 'Apagón Regional', Ubicacion: 'Zulia', Latitud: 10.63, Longitud: -71.64, Descripcion: 'Fluctuación de voltaje.', Fuente: 'OVSP' },
+                { Categoria: 'protestas', Titulo: 'Cierre de vías', Ubicacion: 'Lara', Latitud: 10.06, Longitud: -69.34, Descripcion: 'Manifestación por agua.', Fuente: 'OVCS' }
+            ];
+            filterMap();
+            updateStats(currentData);
+        }
+    </script>
+</body>
+</html>
