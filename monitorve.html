@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Monitor de Emergencia - Venezuela</title>
+    
+    <!-- Tailwind CSS para el diseño UI/UX -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- FontAwesome para Íconos -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        brand: {
+                            dark: '#0f172a',
+                            primary: '#1e293b',
+                            accent: '#ef4444', 
+                            warning: '#f59e0b', 
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        #map { height: 100%; width: 100%; z-index: 10; }
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 10px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        /* Loader de carga */
+        .loader { border: 3px solid #f3f3f3; border-top: 3px solid #ef4444; border-radius: 50%; width: 24px; height: 24px; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800 font-sans h-screen flex flex-col overflow-hidden">
+
+    <!-- Navegación Superior -->
+    <header class="bg-brand-dark text-white shadow-md z-20">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between items-center h-16">
+                <div class="flex items-center gap-3">
+                    <i class="fa-solid fa-triangle-exclamation text-brand-accent text-2xl"></i>
+                    <h1 class="font-bold text-xl tracking-wide">Monitor<span class="font-light">VE</span></h1>
+                </div>
+                <nav class="hidden md:flex space-x-8">
+                    <a href="#" id="nav-dashboard" class="nav-link text-white px-3 py-2 rounded-md text-sm font-medium border-b-2 border-brand-accent" onclick="switchTab('dashboard')">Dashboard</a>
+                    <a href="#" id="nav-sources" class="nav-link text-gray-300 hover:text-white px-3 py-2 rounded-md text-sm font-medium transition-colors border-b-2 border-transparent" onclick="switchTab('sources')">Fuentes de Datos</a>
+                    <a href="#" id="nav-about" class="nav-link text-gray-300 hover:text-white px-3 py-2 rounded-md text-sm font-medium transition-colors border-b-2 border-transparent" onclick="switchTab('about')">Acerca de</a>
+                </nav>
+                <div class="flex items-center gap-3">
+                    <!-- Indicador de estado de conexión -->
+                    <span id="sync-status" class="hidden text-xs text-gray-400 flex items-center"><div class="loader mr-2 w-3 h-3 border-2"></div> Sincronizando...</span>
+                    
+                    <button onclick="toggleModal('modal-report')" class="bg-brand-accent hover:bg-red-600 text-white px-4 py-2 rounded-lg text-sm font-semibold transition-colors shadow-sm">
+                        <i class="fa-solid fa-plus mr-2"></i>Reportar
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Contenido Principal -->
+    <main class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 relative">
+        
+        <!-- VISTA 1: DASHBOARD -->
+        <div id="view-dashboard" class="max-w-7xl mx-auto space-y-6 h-full flex flex-col tab-content">
+            
+            <!-- Estadísticas -->
+            <section class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 shrink-0">
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-5 flex items-center justify-between">
+                    <div>
+                        <p class="text-sm text-gray-500 font-medium mb-1">Incidentes Activos</p>
+                        <h3 class="text-3xl font-bold text-gray-800" id="stat-active">--</h3>
+                    </div>
+                    <div class="w-12 h-12 bg-red-50 rounded-full flex items-center justify-center text-brand-accent">
+                        <i class="fa-solid fa-fire text-xl"></i>
+                    </div>
+                </div>
+                
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-5 flex items-center justify-between">
+                    <div>
+                        <p class="text-sm text-gray-500 font-medium mb-1">Fallas Eléctricas</p>
+                        <h3 class="text-3xl font-bold text-gray-800" id="stat-power">--</h3>
+                    </div>
+                    <div class="w-12 h-12 bg-yellow-50 rounded-full flex items-center justify-center text-brand-warning">
+                        <i class="fa-solid fa-bolt text-xl"></i>
+                    </div>
+                </div>
+
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-5 flex items-center justify-between">
+                    <div>
+                        <p class="text-sm text-gray-500 font-medium mb-1">Zonas Afectadas</p>
+                        <h3 class="text-3xl font-bold text-gray-800" id="stat-zones">--</h3>
+                    </div>
+                    <div class="w-12 h-12 bg-blue-50 rounded-full flex items-center justify-center text-blue-500">
+                        <i class="fa-solid fa-map-location-dot text-xl"></i>
+                    </div>
+                </div>
+
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-5 flex items-center justify-between">
+                    <div>
+                        <p class="text-sm text-gray-500 font-medium mb-1">Conexión</p>
+                        <h3 class="text-2xl font-bold text-gray-800 mt-1">G-Drive</h3>
+                        <p class="text-[10px] text-green-600 mt-1 font-medium"><i class="fa-solid fa-check-circle mr-1"></i> Sincronizado</p>
+                    </div>
+                    <div class="w-12 h-12 bg-green-50 rounded-full flex items-center justify-center text-green-600">
+                        <i class="fa-brands fa-google-drive text-xl"></i>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Mapa y Feed -->
+            <section class="flex flex-col lg:flex-row gap-6 flex-1 min-h-[500px]">
+                
+                <div class="w-full lg:w-2/3 bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden flex flex-col relative">
+                    <div class="p-4 border-b border-gray-100 flex justify-between items-center bg-white z-20">
+                        <h2 class="font-bold text-gray-800"><i class="fa-solid fa-earth-americas mr-2 text-gray-500"></i>Mapa de Incidencias</h2>
+                    </div>
+                    <div class="flex-1 relative">
+                        <div id="map"></div>
+                    </div>
+                </div>
+
+                <div class="w-full lg:w-1/3 bg-white rounded-xl shadow-sm border border-gray-100 flex flex-col overflow-hidden">
+                    <div class="p-4 border-b border-gray-100 bg-white flex justify-between items-center">
+                        <h2 class="font-bold text-gray-800"><i class="fa-solid fa-list-ul mr-2 text-gray-500"></i>Últimos Reportes</h2>
+                        <button onclick="fetchDataFromDrive()" class="text-gray-400 hover:text-brand-accent transition-colors" title="Refrescar">
+                            <i class="fa-solid fa-rotate"></i>
+                        </button>
+                    </div>
+                    
+                    <div class="flex-1 overflow-y-auto p-4 space-y-4 custom-scrollbar" id="feed-container">
+                        <div class="flex flex-col items-center justify-center h-full text-gray-400">
+                            <div class="loader mb-3"></div>
+                            <p class="text-sm">Conectando con Google Drive...</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- VISTA 2: FUENTES DE DATOS -->
+        <div id="view-sources" class="max-w-7xl mx-auto space-y-6 hidden tab-content h-full">
+            <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-8">
+                <h2 class="text-2xl font-bold text-gray-800 mb-6"><i class="fa-solid fa-database mr-3 text-brand-accent"></i>Transparencia y Arquitectura</h2>
+                <p class="text-gray-600 mb-8 max-w-3xl">Esta plataforma funciona de manera gratuita y sin fines de lucro utilizando la infraestructura de Google Drive como base de datos pública.</p>
+                <div class="bg-blue-50 border border-blue-100 rounded-lg p-5">
+                    <h3 class="font-bold text-lg text-blue-800 mb-2">¿Cómo funciona?</h3>
+                    <ol class="list-decimal pl-5 space-y-2 text-blue-700 text-sm">
+                        <li>Los ciudadanos envían el formulario de reporte.</li>
+                        <li>El reporte viaja de forma segura a una Hoja de Cálculo (Google Sheets) privada en Drive.</li>
+                        <li>El administrador del proyecto revisa la hoja y cambia el estado a "Aprobado".</li>
+                        <li>La página web lee los datos aprobados y dibuja automáticamente los pines en el mapa.</li>
+                    </ol>
+                </div>
+            </div>
+        </div>
+
+        <!-- VISTA 3: ACERCA DE -->
+        <div id="view-about" class="max-w-7xl mx-auto space-y-6 hidden tab-content h-full">
+            <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-8 max-w-4xl mx-auto mt-4 md:mt-10 text-center">
+                <i class="fa-solid fa-triangle-exclamation text-brand-accent text-5xl mb-4"></i>
+                <h2 class="text-3xl font-bold text-gray-800">Sobre MonitorVE</h2>
+                <p class="mt-4 text-gray-600 text-lg">Iniciativa ciudadana para visualizar incidencias a nivel nacional utilizando herramientas de código abierto.</p>
+            </div>
+        </div>
+    </main>
+
+    <!-- MODAL: REPORTAR INCIDENCIA -->
+    <div id="modal-report" class="fixed inset-0 z-50 hidden flex items-center justify-center">
+        <div class="absolute inset-0 bg-gray-900/60 backdrop-blur-sm transition-opacity" onclick="toggleModal('modal-report')"></div>
+        
+        <div class="bg-white rounded-xl shadow-2xl w-11/12 max-w-md overflow-hidden relative z-10 flex flex-col max-h-[90vh]">
+            <div class="px-6 py-4 border-b border-gray-100 flex justify-between items-center bg-gray-50">
+                <h3 class="font-bold text-lg text-gray-800"><i class="fa-solid fa-bullhorn text-brand-accent mr-2"></i>Registrar Reporte</h3>
+                <button onclick="toggleModal('modal-report')" class="text-gray-400 hover:text-red-500">
+                    <i class="fa-solid fa-xmark text-xl"></i>
+                </button>
+            </div>
+            
+            <div class="p-6 overflow-y-auto custom-scrollbar">
+                <form id="report-form" class="space-y-4" onsubmit="submitReport(event)">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1.5">Tipo de Falla</label>
+                        <select id="f-cat" required class="w-full border border-gray-300 rounded-lg px-4 py-2.5 focus:ring-2 focus:ring-brand-accent outline-none">
+                            <option value="">Seleccione una categoría...</option>
+                            <option value="electricidad">Falla Eléctrica</option>
+                            <option value="agua">Servicio de Agua</option>
+                            <option value="telecom">Internet / Telefonía</option>
+                            <option value="otros">Otros</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1.5">Ubicación Precisa</label>
+                        <input type="text" id="f-ubi" required class="w-full border border-gray-300 rounded-lg px-4 py-2.5 focus:ring-2 focus:ring-brand-accent outline-none" placeholder="Ej. Valencia, Carabobo">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1.5">Descripción</label>
+                        <textarea id="f-desc" rows="3" required class="w-full border border-gray-300 rounded-lg px-4 py-3 focus:ring-2 focus:ring-brand-accent outline-none resize-none" placeholder="Detalles de la falla..."></textarea>
+                    </div>
+                    <div class="pt-4 mt-2">
+                        <button type="submit" id="btn-submit" class="w-full bg-brand-accent hover:bg-red-600 text-white font-bold py-3 px-4 rounded-lg flex justify-center items-center">
+                            <i class="fa-solid fa-paper-plane mr-2"></i>Enviar Reporte
+                        </button>
+                    </div>
+                </form>
+                
+                <div id="report-success" class="hidden text-center py-6">
+                    <div class="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                        <i class="fa-solid fa-check text-3xl text-green-600"></i>
+                    </div>
+                    <h3 class="text-xl font-bold text-gray-800 mb-2">¡Recibido!</h3>
+                    <p class="text-sm text-gray-600 mb-6">Tu reporte ha sido enviado a la base de datos y está en espera de aprobación para aparecer en el mapa.</p>
+                    <button onclick="toggleModal('modal-report')" class="bg-gray-100 hover:bg-gray-200 text-gray-800 py-2 px-6 rounded-lg font-medium">Cerrar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    
+    <script>
+        // =========================================================================
+        // CONFIGURACIÓN DE TU BACKEND (GOOGLE DRIVE)
+        // =========================================================================
+        // Justo debajo de este texto, reemplaza "https://script.google.com/macros/s/AKfycbwhEZ22BnQfs69H0NILWrWSaoxLu7Y-JhmLSH7HVuxNnMV-ILRa-QerZHkCB-ROiphQgA/exec
+" 
+        // con el enlace real que te genera Apps Script.
+        // Asegúrate de mantener las comillas "".
+        
+        const GOOGLE_APPS_SCRIPT_URL = "URL_DE_TU_SCRIPT_DE_GOOGLE"; 
+        
+        // =========================================================================
+
+        let map;
+        let markersLayer;
+
+        document.addEventListener('DOMContentLoaded', () => {
+            // Inicializar Mapa
+            map = L.map('map', { zoomControl: false }).setView([8.0, -66.0], 6);
+            L.control.zoom({ position: 'bottomright' }).addTo(map);
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+                attribution: '&copy; OSM contributors'
+            }).addTo(map);
+            markersLayer = L.layerGroup().addTo(map);
+
+            window.monitorMap = map;
+
+            // Iniciar carga de datos al abrir la web
+            fetchDataFromDrive();
+        });
+
+        // 1. OBTENER DATOS DE GOOGLE DRIVE (GET)
+        async function fetchDataFromDrive() {
+            const feedContainer = document.getElementById('feed-container');
+            const syncStatus = document.getElementById('sync-status');
+            
+            // Si no has puesto tu URL, cargamos datos de prueba para que veas que funciona la página
+            if(GOOGLE_APPS_SCRIPT_URL === "URL_DE_TU_SCRIPT_DE_GOOGLE") {
+                loadMockData(feedContainer);
+                return;
+            }
+
+            // Mostrar "Sincronizando..."
+            syncStatus.classList.remove('hidden');
+            feedContainer.innerHTML = '<div class="flex flex-col items-center justify-center h-full text-gray-400"><div class="loader mb-3"></div><p class="text-sm">Sincronizando...</p></div>';
+            
+            try {
+                const response = await fetch(GOOGLE_APPS_SCRIPT_URL);
+                const data = await response.json();
+                
+                renderMapAndFeed(data, feedContainer);
+                
+                // Actualizar Estadísticas en pantalla
+                document.getElementById('stat-active').innerText = data.length;
+                document.getElementById('stat-power').innerText = data.filter(d => d.Categoria === 'electricidad').length;
+                
+            } catch (error) {
+                console.error("Error conectando a Drive:", error);
+                feedContainer.innerHTML = '<div class="p-4 bg-red-50 text-red-600 rounded text-sm">Error conectando a la base de datos. Por favor recarga la página.</div>';
+            } finally {
+                syncStatus.classList.add('hidden');
+            }
+        }
+
+        // 2. RENDERIZAR MAPA Y LISTA (Pines y Feed lateral)
+        function renderMapAndFeed(data, container) {
+            markersLayer.clearLayers();
+            container.innerHTML = '';
+
+            if(data.length === 0) {
+                container.innerHTML = '<div class="p-4 text-center text-gray-400 text-sm">No hay reportes verificados en este momento.</div>';
+                return;
+            }
+
+            // Invertir arreglo para ver los reportes más nuevos primero
+            data.reverse().forEach(item => {
+                // Crear Icono de Pin
+                const isCritical = item.Tipo === 'critical';
+                const iconHtml = `<div style="background-color: ${isCritical ? '#ef4444' : '#f59e0b'}; width: 20px; height: 20px; border-radius: 50%; border: 3px solid white; box-shadow: 0 0 5px rgba(0,0,0,0.5);"></div>`;
+                const customIcon = L.divIcon({ className: 'custom-div-icon', html: iconHtml, iconSize: [20, 20] });
+                
+                // Asegurarse de que latitud y longitud sean números válidos
+                const lat = parseFloat(item.Latitud) || 8.0;
+                const lng = parseFloat(item.Longitud) || -66.0;
+
+                const marker = L.marker([lat, lng], { icon: customIcon });
+                marker.bindPopup(`<b>${item.Titulo}</b><br><span class="text-xs">${item.Descripcion}</span>`);
+                markersLayer.addLayer(marker);
+
+                // Crear elemento en la lista (Feed lateral)
+                const div = document.createElement('div');
+                div.className = `border-l-4 pl-4 py-2 cursor-pointer hover:bg-gray-50 border-${isCritical ? 'red' : 'yellow'}-500`;
+                
+                // Intentar formatear la fecha si existe
+                let fechaStr = "Reciente";
+                try { if(item.Fecha) fechaStr = new Date(item.Fecha).toLocaleDateString(); } catch(e){}
+
+                div.innerHTML = `
+                    <div class="font-bold text-sm text-gray-800">${item.Titulo}</div>
+                    <div class="text-xs text-gray-500 mb-1">${item.Ubicacion}</div>
+                    <div class="text-xs text-gray-400">${fechaStr}</div>
+                `;
+                
+                // Al hacer clic, mover el mapa hacia ese pin
+                div.onclick = () => {
+                    map.setView([lat, lng], 10);
+                    marker.openPopup();
+                };
+                container.appendChild(div);
+            });
+        }
+
+        // 3. ENVIAR NUEVO REPORTE A GOOGLE DRIVE (POST)
+        async function submitReport(e) {
+            e.preventDefault();
+            const btn = document.getElementById('btn-submit');
+            btn.innerHTML = '<div class="loader w-4 h-4 mr-2"></div> Enviando...';
+            btn.disabled = true;
+
+            const payload = {
+                categoria: document.getElementById('f-cat').value,
+                ubicacion: document.getElementById('f-ubi').value,
+                descripcion: document.getElementById('f-desc').value,
+                // Para simplificar la demo, asignamos coordenadas aleatorias cerca del centro de Venezuela
+                // En una versión final, se podría usar la API nativa de geolocalización del navegador
+                lat: 8.0 + (Math.random() - 0.5) * 4, 
+                lng: -66.0 + (Math.random() - 0.5) * 4
+            };
+
+            if(GOOGLE_APPS_SCRIPT_URL !== "URL_DE_TU_SCRIPT_DE_GOOGLE") {
+                try {
+                    // Enviamos los datos a Google Script usando no-cors (esencial para Google Drive)
+                    await fetch(GOOGLE_APPS_SCRIPT_URL, {
+                        method: 'POST',
+                        body: JSON.stringify(payload),
+                        mode: 'no-cors', 
+                        headers: { 'Content-Type': 'text/plain' }
+                    });
+                } catch(error) {
+                    console.error("Error al enviar a Drive:", error);
+                }
+            } else {
+                // Si aún no has pegado tu URL, solo esperamos 1 segundo para mostrar el efecto
+                await new Promise(r => setTimeout(r, 1000));
+            }
+
+            // Ocultar formulario y mostrar pantalla de éxito
+            document.getElementById('report-form').classList.add('hidden');
+            document.getElementById('report-success').classList.remove('hidden');
+            document.getElementById('report-form').reset();
+            btn.innerHTML = '<i class="fa-solid fa-paper-plane mr-2"></i>Enviar Reporte';
+            btn.disabled = false;
+        }
+
+        // Utilidades de Interfaz de Usuario
+        function switchTab(tabId) {
+            document.querySelectorAll('.tab-content').forEach(v => v.classList.add('hidden'));
+            document.querySelectorAll('.nav-link').forEach(l => { 
+                l.classList.remove('text-white', 'border-brand-accent'); 
+                l.classList.add('text-gray-300', 'border-transparent'); 
+            });
+            document.getElementById(`view-${tabId}`).classList.remove('hidden');
+            document.getElementById(`nav-${tabId}`).classList.add('text-white', 'border-brand-accent');
+            
+            // Recargar tamaño del mapa al volver a su pestaña
+            if (tabId === 'dashboard' && window.monitorMap) {
+                setTimeout(() => window.monitorMap.invalidateSize(), 100);
+            }
+        }
+
+        function toggleModal(id) {
+            const m = document.getElementById(id);
+            m.classList.toggle('hidden');
+            if(m.classList.contains('hidden')) {
+                // Resetear form al cerrar
+                document.getElementById('report-form').classList.remove('hidden');
+                document.getElementById('report-success').classList.add('hidden');
+            }
+        }
+
+        // Datos falsos por si no has puesto tu URL todavía
+        function loadMockData(container) {
+            const data = [
+                { Fecha: new Date(), Tipo: 'critical', Categoria: 'electricidad', Titulo: 'Sin luz sector oeste', Ubicacion: 'Maracaibo, Zulia', Latitud: 10.6, Longitud: -71.6, Descripcion: '4 horas sin luz' },
+                { Fecha: new Date(), Tipo: 'warning', Categoria: 'agua', Titulo: 'Tubería rota', Ubicacion: 'Valencia, Carabobo', Latitud: 10.16, Longitud: -68.0, Descripcion: 'Fuga masiva' }
+            ];
+            renderMapAndFeed(data, container);
+            document.getElementById('stat-active').innerText = '2 (Demo)';
+        }
+    </script>
+</body>
+</html>
